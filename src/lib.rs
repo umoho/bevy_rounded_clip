@@ -8,24 +8,26 @@
 //! - 渲染侧子树圆角裁剪已给出施工骨架, 仍需继续实现.
 
 mod picking;
+mod render;
 mod sdf;
 
 use bevy::prelude::*;
 
 pub use picking::RoundedClipPickingPlugin;
+pub use render::RoundedClipRenderPlugin;
 
 /// 为应用注册圆角裁剪相关能力.
 ///
 /// 当前阶段会启用 picking 一致性处理.
 ///
-/// 渲染侧子树圆角裁剪属于下一阶段工作.
+/// 同时会启用渲染侧圆角遮罩层, 用于视觉裁剪.
 #[derive(Default)]
 pub struct RoundedClipPlugin;
 
 impl Plugin for RoundedClipPlugin {
     fn build(&self, app: &mut App) {
         app.register_type::<RoundedClip>()
-            .add_plugins(RoundedClipPickingPlugin);
+            .add_plugins((RoundedClipPickingPlugin, RoundedClipRenderPlugin));
     }
 }
 
