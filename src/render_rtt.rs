@@ -114,6 +114,7 @@ fn ensure_rtt_runtime(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<RoundedClipCompositeMaterial>>,
+    children_query: Query<&Children>,
     targets: Query<(Entity, &ComputedNode), (With<RoundedClip>, Without<RoundedClipRttRuntime>)>,
 ) {
     for (owner, computed_node) in &targets {
@@ -174,6 +175,14 @@ fn ensure_rtt_runtime(
                 Pickable::IGNORE,
             ))
             .id();
+
+        // 首次创建 RTT 运行时时, 立即迁移现有子节点到离屏根节点.
+        // 这样可减少首帧“先主树显示, 后 RTT 接管”的跳变.
+        if let Ok(children) = children_query.get(owner) {
+            for child in children.iter() {
+                commands.entity(source_root).add_child(child);
+            }
+        }
 
         commands.entity(owner).add_child(display);
         commands.entity(owner).insert(RoundedClipRttRuntime {
