@@ -1,0 +1,16 @@
+[package]
+name = "bevy_rounded_clip"
+version = "0.1.0"
+edition = "2021"
+description = "Rounded subtree clipping helpers for Bevy UI"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+bevy = { version = "0.18", default-features = false, features = [
+  "bevy_ui",
+  "bevy_picking",
+] }
+
+[dev-dependencies]
+bevy = { version = "0.18", features = ["debug"] }
+approx = "0.5"
