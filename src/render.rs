@@ -100,7 +100,11 @@ fn sync_rounded_clip_masks(
     child_of_query: Query<&ChildOf>,
     background_query: Query<&BackgroundColor>,
     mut masks: Query<
-        (&RoundedClipMaskChild, &mut Node, &MaterialNode<RoundedClipMaskMaterial>),
+        (
+            &RoundedClipMaskChild,
+            &mut Node,
+            &MaterialNode<RoundedClipMaskMaterial>,
+        ),
         With<RoundedClipMaskChild>,
     >,
 ) {
@@ -137,10 +141,7 @@ fn cleanup_rounded_clip_masks(
     }
 }
 
-fn mask_bundle(
-    owner: Entity,
-    material: Handle<RoundedClipMaskMaterial>,
-) -> impl Bundle {
+fn mask_bundle(owner: Entity, material: Handle<RoundedClipMaskMaterial>) -> impl Bundle {
     (
         RoundedClipMaskChild { owner },
         Node {

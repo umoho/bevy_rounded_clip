@@ -7,14 +7,25 @@
 //! - 已实现 picking 同步插件 `RoundedClipPickingPlugin`.
 //! - 渲染侧子树圆角裁剪已给出施工骨架, 仍需继续实现.
 
+#[cfg(all(feature = "render-mask", feature = "render-rtt"))]
+compile_error!("`render-mask` 与 `render-rtt` 不能同时开启, 请只保留一个渲染 feature.");
+
+#[cfg(feature = "picking")]
 mod picking;
+#[cfg(feature = "render-mask")]
 mod render;
+#[cfg(feature = "render-rtt")]
+mod render_rtt;
 mod sdf;
 
 use bevy::prelude::*;
 
+#[cfg(feature = "picking")]
 pub use picking::RoundedClipPickingPlugin;
+#[cfg(all(feature = "render-mask", not(feature = "render-rtt")))]
 pub use render::RoundedClipRenderPlugin;
+#[cfg(all(feature = "render-rtt", not(feature = "render-mask")))]
+pub use render_rtt::RoundedClipRenderPlugin;
 
 /// 为应用注册圆角裁剪相关能力.
 ///
@@ -26,8 +37,16 @@ pub struct RoundedClipPlugin;
 
 impl Plugin for RoundedClipPlugin {
     fn build(&self, app: &mut App) {
-        app.register_type::<RoundedClip>()
-            .add_plugins((RoundedClipPickingPlugin, RoundedClipRenderPlugin));
+        app.register_type::<RoundedClip>();
+
+        #[cfg(feature = "picking")]
+        app.add_plugins(RoundedClipPickingPlugin);
+
+        #[cfg(all(feature = "render-mask", not(feature = "render-rtt")))]
+        app.add_plugins(RoundedClipRenderPlugin);
+
+        #[cfg(all(feature = "render-rtt", not(feature = "render-mask")))]
+        app.add_plugins(RoundedClipRenderPlugin);
     }
 }
 

@@ -5,6 +5,12 @@ edition = "2021"
 description = "Rounded subtree clipping helpers for Bevy UI"
 license = "MIT OR Apache-2.0"
 
+[features]
+default = ["picking", "render-mask"]
+picking = []
+render-mask = []
+render-rtt = []
+
 [dependencies]
 bevy = { version = "0.18", default-features = false, features = [
   "bevy_asset",
