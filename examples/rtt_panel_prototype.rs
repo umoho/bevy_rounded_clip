@@ -1,11 +1,7 @@
-use bevy::asset::RenderAssetUsages;
-use bevy::camera::RenderTarget;
-use bevy::image::ImageSampler;
 use bevy::picking::hover::HoverMap;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::ui::{ComputedNode, UiGlobalTransform};
-use bevy_rounded_clip::{RoundedClip, RoundedClipPickingPlugin};
+use bevy_rounded_clip::{RoundedClip, RoundedClipPlugin};
 
 /// 面板根节点标记.
 #[derive(Component)]
@@ -34,92 +30,17 @@ struct CursorText;
 fn main() {
     App::new()
         .add_plugins(DefaultPlugins)
-        .add_plugins(RoundedClipPickingPlugin)
+        .add_plugins(RoundedClipPlugin)
         .add_systems(Startup, setup)
         .add_systems(Update, refresh_hover_debug)
         .run();
 }
 
-fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+fn setup(mut commands: Commands) {
     commands.insert_resource(ClearColor(Color::srgb(0.06, 0.18, 0.45)));
     commands.spawn(Camera2d);
 
     let panel_size = Vec2::new(420.0, 280.0);
-    let supersample = 2.0;
-    let offscreen_size = panel_size * supersample;
-    let texture_size = Extent3d {
-        width: offscreen_size.x as u32,
-        height: offscreen_size.y as u32,
-        depth_or_array_layers: 1,
-    };
-
-    let mut image = Image::new_fill(
-        texture_size,
-        TextureDimension::D2,
-        &[0, 0, 0, 0],
-        TextureFormat::Bgra8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    image.texture_descriptor.usage =
-        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
-    image.sampler = ImageSampler::linear();
-    let image_handle = images.add(image);
-
-    let ui_texture_camera = commands
-        .spawn((
-            Camera2d,
-            Camera {
-                order: -1,
-                clear_color: ClearColorConfig::Custom(Color::NONE),
-                ..default()
-            },
-            RenderTarget::Image(image_handle.clone().into()),
-        ))
-        .id();
-
-    // 离屏 UI: 故意让文字越界, 便于观察圆角和边缘裁切.
-    commands
-        .spawn((
-            Node {
-                width: px(offscreen_size.x),
-                height: px(offscreen_size.y),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb(0.9, 0.15, 0.15)),
-            UiTargetCamera(ui_texture_camera),
-        ))
-        .with_children(|source_root| {
-            source_root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(-92),
-                    top: px(-36),
-                    ..default()
-                },
-                Text::new("TOP-LEFT OVERFLOW"),
-                TextFont {
-                    font_size: 108.0,
-                    ..default()
-                },
-                TextColor(Color::WHITE),
-            ));
-
-            source_root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: px(-176),
-                    bottom: px(-44),
-                    ..default()
-                },
-                Text::new("BOTTOM-RIGHT OVERFLOW"),
-                TextFont {
-                    font_size: 104.0,
-                    ..default()
-                },
-                TextColor(Color::WHITE),
-            ));
-        }); // 结束 source_root 子节点
 
     commands
         .spawn((
@@ -202,20 +123,63 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                 BackgroundColor(Color::NONE),
             ))
             .with_children(|center| {
-                center.spawn((
-                    DemoPanel,
-                    Name::new("rtt_demo_panel"),
-                    Node {
-                        width: px(panel_size.x),
-                        height: px(panel_size.y),
-                        border_radius: BorderRadius::all(px(26)),
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb(0.14, 0.16, 0.2)),
-                    RoundedClip::default(),
-                    ImageNode::new(image_handle),
-                ));
+                center
+                    .spawn((
+                        DemoPanel,
+                        Name::new("rtt_demo_panel"),
+                        Node {
+                            width: px(panel_size.x),
+                            height: px(panel_size.y),
+                            border_radius: BorderRadius::all(px(26)),
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.14, 0.16, 0.2)),
+                        RoundedClip::default(),
+                    ))
+                    .with_children(|panel| {
+                        panel
+                            .spawn((
+                                Node {
+                                    width: percent(100),
+                                    height: percent(100),
+                                    overflow: Overflow::clip(),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.9, 0.15, 0.15)),
+                            ))
+                            .with_children(|content| {
+                                content.spawn((
+                                    Node {
+                                        position_type: PositionType::Absolute,
+                                        left: px(-46),
+                                        top: px(-18),
+                                        ..default()
+                                    },
+                                    Text::new("TOP-LEFT OVERFLOW"),
+                                    TextFont {
+                                        font_size: 54.0,
+                                        ..default()
+                                    },
+                                    TextColor(Color::WHITE),
+                                ));
+
+                                content.spawn((
+                                    Node {
+                                        position_type: PositionType::Absolute,
+                                        right: px(-88),
+                                        bottom: px(-22),
+                                        ..default()
+                                    },
+                                    Text::new("BOTTOM-RIGHT OVERFLOW"),
+                                    TextFont {
+                                        font_size: 52.0,
+                                        ..default()
+                                    },
+                                    TextColor(Color::WHITE),
+                                ));
+                            }); // 结束 content 子节点
+                    }); // 结束 panel 子节点
             }); // 结束 center 子节点
         }); // 结束 root 子节点
 }

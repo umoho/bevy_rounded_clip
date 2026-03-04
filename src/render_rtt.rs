@@ -1,12 +1,374 @@
+use bevy::asset::embedded_asset;
+use bevy::asset::Asset;
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::RenderTarget;
+use bevy::image::ImageSampler;
+use bevy::picking::Pickable;
 use bevy::prelude::*;
+use bevy::reflect::TypePath;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
+use bevy::shader::ShaderRef;
+use bevy::ui::Val;
+
+use crate::RoundedClip;
 
 /// RTT 路线渲染插件.
 ///
-/// 当前阶段先提供 feature gate 接入点, 用于与 `render-mask` 路径隔离.
-/// 后续会在这里实现 `RoundedClip` 的离屏渲染与合成流程.
+/// 该插件会在 `RoundedClip` 节点上自动创建 RTT 资源:
+/// - 离屏纹理.
+/// - 离屏 UI 相机.
+/// - 离屏源根节点(`source_root`, 带 `UiTargetCamera`).
+/// - 主 UI 显示层(`MaterialNode`).
+///
+/// 当前阶段是单层 MVP, 目标是让业务侧只挂 `RoundedClip` 组件即可看到 RTT 裁剪效果.
 #[derive(Default)]
 pub struct RoundedClipRenderPlugin;
 
 impl Plugin for RoundedClipRenderPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        embedded_asset!(app, "rounded_clip_composite.wgsl");
+
+        app.add_plugins(UiMaterialPlugin::<RoundedClipCompositeMaterial>::default())
+            .add_systems(
+                Update,
+                (
+                    ensure_rtt_runtime,
+                    move_owner_children_to_source_root,
+                    sync_rtt_runtime,
+                    cleanup_rtt_runtime,
+                ),
+            );
+    }
+}
+
+/// RTT 合成材质.
+///
+/// 使用圆角 SDF 在 fragment 阶段裁掉外角, 仅保留面板内的离屏纹理内容.
+#[derive(AsBindGroup, Asset, TypePath, Debug, Clone)]
+struct RoundedClipCompositeMaterial {
+    /// 离屏内容纹理.
+    #[texture(0)]
+    #[sampler(1)]
+    content_texture: Handle<Image>,
+    /// SDF 软边参数, 仅使用 `x`.
+    #[uniform(2)]
+    feather_px: Vec4,
+    /// 圆角半径, 顺序为 top_left, top_right, bottom_right, bottom_left.
+    #[uniform(3)]
+    radius_px: Vec4,
+    /// 面板尺寸, 仅使用 `x/y`.
+    #[uniform(4)]
+    panel_size_px: Vec4,
+}
+
+impl UiMaterial for RoundedClipCompositeMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://bevy_rounded_clip/rounded_clip_composite.wgsl".into()
+    }
+}
+
+impl RoundedClipCompositeMaterial {
+    fn new(content_texture: Handle<Image>) -> Self {
+        Self {
+            content_texture,
+            feather_px: Vec4::new(1.0, 0.0, 0.0, 0.0),
+            radius_px: Vec4::ZERO,
+            panel_size_px: Vec4::new(1.0, 1.0, 0.0, 0.0),
+        }
+    }
+}
+
+/// RTT 运行时状态.
+#[derive(Component)]
+struct RoundedClipRttRuntime {
+    /// 离屏纹理句柄.
+    image: Handle<Image>,
+    /// 离屏相机实体.
+    camera: Entity,
+    /// 离屏源根节点.
+    source_root: Entity,
+    /// 主 UI 显示子节点.
+    display: Entity,
+    /// 合成材质句柄.
+    material: Handle<RoundedClipCompositeMaterial>,
+    /// 最近一次使用的面板物理尺寸.
+    panel_size_px: UVec2,
+}
+
+/// 标记 RTT 主 UI 显示子节点.
+#[derive(Component)]
+struct RoundedClipRttDisplay;
+
+/// 标记 RTT 离屏源根节点.
+#[derive(Component)]
+struct RoundedClipRttSourceRoot {
+    /// 离屏源根归属的 `RoundedClip` 节点.
+    owner: Entity,
+}
+
+const RTT_SUPERSAMPLE: f32 = 1.0;
+const MIN_RTT_SIZE_PX: u32 = 2;
+
+fn ensure_rtt_runtime(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<RoundedClipCompositeMaterial>>,
+    targets: Query<(Entity, &ComputedNode), (With<RoundedClip>, Without<RoundedClipRttRuntime>)>,
+) {
+    for (owner, computed_node) in &targets {
+        let panel_size_px = panel_size_to_uvec2(computed_node.size());
+        if panel_size_px.x < MIN_RTT_SIZE_PX || panel_size_px.y < MIN_RTT_SIZE_PX {
+            continue;
+        }
+
+        let image_size_px = panel_size_px.as_vec2() * RTT_SUPERSAMPLE;
+        let image_size_px = UVec2::new(image_size_px.x as u32, image_size_px.y as u32);
+        let image_handle = images.add(create_rtt_image(image_size_px));
+
+        let camera = commands
+            .spawn((
+                Name::new("rounded_clip_rtt_camera"),
+                Camera2d,
+                Camera {
+                    order: -1,
+                    clear_color: ClearColorConfig::Custom(Color::NONE),
+                    ..default()
+                },
+                RenderTarget::Image(image_handle.clone().into()),
+            ))
+            .id();
+
+        let source_root = commands
+            .spawn((
+                Name::new("rounded_clip_rtt_source_root"),
+                RoundedClipRttSourceRoot { owner },
+                Node {
+                    width: px(panel_size_px.x as f32),
+                    height: px(panel_size_px.y as f32),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                UiTargetCamera(camera),
+                BackgroundColor(Color::NONE),
+            ))
+            .id();
+
+        let material_handle =
+            materials.add(RoundedClipCompositeMaterial::new(image_handle.clone()));
+
+        let display = commands
+            .spawn((
+                Name::new("rounded_clip_rtt_display"),
+                RoundedClipRttDisplay,
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(0),
+                    right: px(0),
+                    bottom: px(0),
+                    left: px(0),
+                    ..default()
+                },
+                ZIndex(1000),
+                MaterialNode(material_handle.clone()),
+                Pickable::IGNORE,
+            ))
+            .id();
+
+        commands.entity(owner).add_child(display);
+        commands.entity(owner).insert(RoundedClipRttRuntime {
+            image: image_handle,
+            camera,
+            source_root,
+            display,
+            material: material_handle,
+            panel_size_px,
+        });
+    }
+}
+
+fn move_owner_children_to_source_root(
+    mut commands: Commands,
+    owners: Query<(Entity, &RoundedClipRttRuntime), With<RoundedClip>>,
+    children_query: Query<&Children>,
+    source_root_query: Query<&RoundedClipRttSourceRoot>,
+) {
+    for (owner, runtime) in &owners {
+        if let Ok(children) = children_query.get(owner) {
+            for child in children.iter() {
+                if child == runtime.display {
+                    continue;
+                }
+                if source_root_query.get(child).is_ok() {
+                    continue;
+                }
+
+                // 将业务子树迁移到离屏源根节点, 主树只保留显示层.
+                commands.entity(runtime.source_root).add_child(child);
+            }
+        }
+    }
+}
+
+fn sync_rtt_runtime(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<RoundedClipCompositeMaterial>>,
+    mut owners: Query<
+        (
+            Entity,
+            &RoundedClip,
+            &Node,
+            &ComputedNode,
+            &mut RoundedClipRttRuntime,
+        ),
+        (With<RoundedClip>, Without<RoundedClipRttDisplay>),
+    >,
+    mut display_nodes: Query<&mut Node, (With<RoundedClipRttDisplay>, Without<RoundedClip>)>,
+    display_materials: Query<
+        &MaterialNode<RoundedClipCompositeMaterial>,
+        (With<RoundedClipRttDisplay>, Without<RoundedClip>),
+    >,
+    mut camera_targets: Query<&mut RenderTarget>,
+) {
+    for (owner, rounded_clip, owner_node, computed_node, mut runtime) in &mut owners {
+        let panel_size = panel_size_to_uvec2(computed_node.size());
+        if panel_size.x < MIN_RTT_SIZE_PX || panel_size.y < MIN_RTT_SIZE_PX {
+            continue;
+        }
+
+        if panel_size != runtime.panel_size_px {
+            let image_size_px = panel_size.as_vec2() * RTT_SUPERSAMPLE;
+            let image_size_px = UVec2::new(image_size_px.x as u32, image_size_px.y as u32);
+            let image_handle = images.add(create_rtt_image(image_size_px));
+
+            runtime.image = image_handle.clone();
+            runtime.panel_size_px = panel_size;
+
+            if let Ok(display_material) = display_materials.get(runtime.display) {
+                if let Some(material) = materials.get_mut(&display_material.0) {
+                    material.content_texture = image_handle.clone();
+                }
+            }
+
+            if let Ok(mut target) = camera_targets.get_mut(runtime.camera) {
+                *target = RenderTarget::Image(image_handle.into());
+            }
+        }
+
+        if let Some(material) = materials.get_mut(&runtime.material) {
+            material.feather_px.x = 1.0;
+            let resolved_radius = if let Some(radius) = rounded_clip.radius_override_px {
+                ResolvedBorderRadius {
+                    top_left: radius,
+                    top_right: radius,
+                    bottom_right: radius,
+                    bottom_left: radius,
+                }
+            } else {
+                resolve_radius(owner_node.border_radius, computed_node.border_radius())
+            };
+            material.radius_px = Vec4::new(
+                resolved_radius.top_left,
+                resolved_radius.top_right,
+                resolved_radius.bottom_right,
+                resolved_radius.bottom_left,
+            );
+            material.panel_size_px = Vec4::new(panel_size.x as f32, panel_size.y as f32, 0.0, 0.0);
+        }
+
+        if let Ok(mut display_node) = display_nodes.get_mut(runtime.display) {
+            display_node.border = owner_node.border;
+            let resolved_radius = if let Some(radius) = rounded_clip.radius_override_px {
+                BorderRadius::all(px(radius))
+            } else {
+                let r = computed_node.border_radius();
+                BorderRadius {
+                    top_left: px(r.top_left),
+                    top_right: px(r.top_right),
+                    bottom_right: px(r.bottom_right),
+                    bottom_left: px(r.bottom_left),
+                }
+            };
+            display_node.border_radius = resolved_radius;
+            display_node.overflow = owner_node.overflow;
+        }
+
+        commands.entity(runtime.source_root).insert(Node {
+            width: px(panel_size.x as f32),
+            height: px(panel_size.y as f32),
+            overflow: Overflow::clip(),
+            ..default()
+        });
+
+        commands.entity(owner).add_child(runtime.display);
+    }
+}
+
+fn cleanup_rtt_runtime(
+    mut commands: Commands,
+    mut removed_rounded_clip: RemovedComponents<RoundedClip>,
+    runtimes: Query<(Entity, &RoundedClipRttRuntime)>,
+    source_roots: Query<(Entity, &RoundedClipRttSourceRoot, Option<&Children>)>,
+) {
+    for removed_owner in removed_rounded_clip.read() {
+        if let Ok((owner, runtime)) = runtimes.get(removed_owner) {
+            if let Ok((source_root_entity, source_root, children)) =
+                source_roots.get(runtime.source_root)
+            {
+                if source_root.owner == removed_owner {
+                    if let Some(children) = children {
+                        for child in children.iter() {
+                            commands.entity(owner).add_child(child);
+                        }
+                    }
+                    commands.entity(source_root_entity).despawn();
+                }
+            }
+
+            commands.entity(runtime.camera).despawn();
+            commands.entity(runtime.display).despawn();
+            commands
+                .entity(removed_owner)
+                .remove::<RoundedClipRttRuntime>();
+        }
+    }
+}
+
+fn panel_size_to_uvec2(panel_size: Vec2) -> UVec2 {
+    UVec2::new(panel_size.x.max(0.0) as u32, panel_size.y.max(0.0) as u32)
+}
+
+fn create_rtt_image(size_px: UVec2) -> Image {
+    let mut image = Image::new_fill(
+        Extent3d {
+            width: size_px.x.max(MIN_RTT_SIZE_PX),
+            height: size_px.y.max(MIN_RTT_SIZE_PX),
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        &[0, 0, 0, 0],
+        TextureFormat::Bgra8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.texture_descriptor.usage =
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
+    image.sampler = ImageSampler::linear();
+    image
+}
+
+fn resolve_radius(from_node: BorderRadius, fallback: ResolvedBorderRadius) -> ResolvedBorderRadius {
+    fn one(val: Val, fallback: f32) -> f32 {
+        match val {
+            Val::Px(v) => v.max(0.0),
+            _ => fallback,
+        }
+    }
+
+    ResolvedBorderRadius {
+        top_left: one(from_node.top_left, fallback.top_left),
+        top_right: one(from_node.top_right, fallback.top_right),
+        bottom_right: one(from_node.bottom_right, fallback.bottom_right),
+        bottom_left: one(from_node.bottom_left, fallback.bottom_left),
+    }
 }

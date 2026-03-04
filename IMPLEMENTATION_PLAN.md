@@ -19,7 +19,7 @@
 - `examples/rtt_panel_prototype.rs` 验证 UI 渲纹理路径可用.
 
 进行中:
-1. RTT 版 `RoundedClip` 自动接入施工.
+1. RTT 版 `RoundedClip` 单层稳定性收尾与回归补齐.
 
 未开始:
 1. nested clip 的 RTT 扩展策略.
@@ -35,7 +35,7 @@
 
 1. 单层 RTT MVP
 - 给 `RoundedClip` 节点自动分配离屏纹理与目标相机.
-- 子树内容渲到纹理, 主 UI 节点只显示圆角合成结果.
+- 子树内容迁移到离屏 `source_root` 渲染, 主 UI 节点只显示圆角合成结果.
 - 先保证单层面板正确, 不做多层栈.
 
 2. picking 一致性复用
@@ -64,3 +64,15 @@
 - RTT 显存开销: 限制最大纹理尺寸, 小尺寸按需放大.
 - RTT 重建抖动: 节点尺寸变化加入阈值或节流.
 - 多层嵌套成本: 先限制层深, 逐层压测.
+
+## 最新进展补充
+
+1. 已完成单层 `render-rtt` 自动化链路:
+- 业务侧仅挂 `RoundedClip`.
+- 插件自动创建 RTT 相机, RTT 纹理, 离屏源根节点与主 UI 合成显示层.
+- 合成 shader 使用 rounded-rect SDF 做外角裁切(`discard`).
+
+2. 已确认的实现约束:
+- `UiTargetCamera` 传播语义要求离屏内容具备独立 UI 根节点.
+- 当前通过迁移 owner 子节点到 `source_root` 解决主树重复渲染问题.
+- nested `RoundedClip` 仍需后续设计稳定策略.

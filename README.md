@@ -61,7 +61,7 @@ fn setup(mut commands: Commands) {
 
 - `picking`: 开启圆角命中过滤逻辑.
 - `render-mask`: 开启遮罩补色渲染路径.
-- `render-rtt`: 开启 RTT 渲染路径(施工中).
+- `render-rtt`: 开启 RTT 渲染路径(单层 MVP 已可用).
 - 默认特性: `["picking", "render-mask"]`.
 
 注意:
@@ -94,7 +94,13 @@ cargo run --example picking_corner_check
 RTT 原型验证:
 
 ```bash
-cargo run --example rtt_panel_prototype
+cargo run --no-default-features --features "picking,render-rtt" --example rtt_panel_prototype
 ```
 
-该示例用于验证“先渲内容到纹理, 再在主 UI 圆角面板显示”这条技术路径.
+该示例用于验证“业务层只挂 `RoundedClip`, 由插件自动接管 RTT 渲染”这条技术路径.
+
+当前 RTT 路径说明:
+- 已支持: 单层面板的自动 RTT 裁剪显示.
+- 已支持: 面板尺寸变化时自动重建 RTT 纹理.
+- 已支持: 与 `RoundedClipPickingPlugin` 联动验证命中一致性.
+- 暂未完整支持: nested `RoundedClip` 多层链路.
