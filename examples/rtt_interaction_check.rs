@@ -165,26 +165,17 @@ fn setup(mut commands: Commands) {
                                             ..default()
                                         },
                                         BackgroundColor(Color::srgb(0.45, 0.22, 0.72)),
-                                    ));
-
-                                content.spawn((
-                                    Node {
-                                        position_type: PositionType::Absolute,
-                                        right: px(-30),
-                                        bottom: px(-10),
-                                        width: px(288),
-                                        height: px(58),
-                                        justify_content: JustifyContent::Center,
-                                        align_items: AlignItems::Center,
-                                        ..default()
-                                    },
-                                    Text::new("INSIDE PANEL BUTTON"),
-                                    TextFont {
-                                        font_size: 22.0,
-                                        ..default()
-                                    },
-                                    TextColor(Color::WHITE),
-                                ));
+                                    ))
+                                    .with_children(|button| {
+                                        button.spawn((
+                                            Text::new("INSIDE PANEL BUTTON"),
+                                            TextFont {
+                                                font_size: 22.0,
+                                                ..default()
+                                            },
+                                            TextColor(Color::WHITE),
+                                        ));
+                                    });
                             }); // 结束 content 子节点
                     }); // 结束 panel 子节点
             }); // 结束 center 子节点

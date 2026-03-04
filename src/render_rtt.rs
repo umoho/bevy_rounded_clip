@@ -35,9 +35,11 @@ impl Plugin for RoundedClipRenderPlugin {
                 (
                     ensure_rtt_runtime,
                     move_owner_children_to_source_root,
+                    refresh_text_target_camera_chain,
                     sync_rtt_runtime,
                     cleanup_rtt_runtime,
-                ),
+                )
+                    .chain(),
             );
     }
 }
@@ -145,6 +147,11 @@ fn ensure_rtt_runtime(
                 Name::new("rounded_clip_rtt_source_root"),
                 RoundedClipRttSourceRoot { owner },
                 Node {
+                    position_type: PositionType::Absolute,
+                    top: px(0),
+                    right: px(0),
+                    bottom: px(0),
+                    left: px(0),
                     width: px(panel_size_px.x as f32),
                     height: px(panel_size_px.y as f32),
                     overflow: Overflow::clip(),
@@ -152,13 +159,14 @@ fn ensure_rtt_runtime(
                 },
                 UiTargetCamera(camera),
                 BackgroundColor(Color::NONE),
+                Pickable::IGNORE,
             ))
             .id();
 
         let material_handle =
             materials.add(RoundedClipCompositeMaterial::new(image_handle.clone()));
 
-        let display = commands
+        let display_entity = commands
             .spawn((
                 Name::new("rounded_clip_rtt_display"),
                 RoundedClipRttDisplay,
@@ -184,12 +192,12 @@ fn ensure_rtt_runtime(
             }
         }
 
-        commands.entity(owner).add_child(display);
+        commands.entity(owner).add_child(display_entity);
         commands.entity(owner).insert(RoundedClipRttRuntime {
             image: image_handle,
             camera,
             source_root,
-            display,
+            display: display_entity,
             material: material_handle,
             panel_size_px,
         });
@@ -198,24 +206,54 @@ fn ensure_rtt_runtime(
 
 fn move_owner_children_to_source_root(
     mut commands: Commands,
-    owners: Query<(Entity, &RoundedClipRttRuntime), With<RoundedClip>>,
-    children_query: Query<&Children>,
+    owners: Query<
+        (Entity, &RoundedClipRttRuntime, &Children),
+        (With<RoundedClip>, Changed<Children>),
+    >,
     source_root_query: Query<&RoundedClipRttSourceRoot>,
 ) {
-    for (owner, runtime) in &owners {
-        if let Ok(children) = children_query.get(owner) {
-            for child in children.iter() {
-                if child == runtime.display {
-                    continue;
-                }
-                if source_root_query.get(child).is_ok() {
-                    continue;
-                }
-
-                // 将业务子树迁移到离屏源根节点, 主树只保留显示层.
-                commands.entity(runtime.source_root).add_child(child);
+    for (_owner, runtime, children) in &owners {
+        for child in children.iter() {
+            if child == runtime.display {
+                continue;
             }
+            if source_root_query.get(child).is_ok() {
+                continue;
+            }
+
+            // 仅在 owner children 发生变化时迁移, 避免每帧重挂导致时序抖动.
+            commands.entity(runtime.source_root).add_child(child);
         }
+    }
+}
+
+fn refresh_text_target_camera_chain(
+    mut commands: Commands,
+    source_roots: Query<Entity, With<RoundedClipRttSourceRoot>>,
+    parents: Query<&ChildOf>,
+    texts: Query<(Entity, &ChildOf, Option<&ComputedUiTargetCamera>), With<Text>>,
+) {
+    for (entity, parent, target_camera) in &texts {
+        if target_camera.and_then(ComputedUiTargetCamera::get).is_some() {
+            continue;
+        }
+
+        let mut current = Some(parent.parent());
+        let mut in_rtt_subtree = false;
+        while let Some(node) = current {
+            if source_roots.get(node).is_ok() {
+                in_rtt_subtree = true;
+                break;
+            }
+            current = parents.get(node).ok().map(|p| p.parent());
+        }
+
+        if !in_rtt_subtree {
+            continue;
+        }
+
+        // 自愈: 当 RTT 子树里的文本 target_camera 丢失时, 刷新一次父子关系.
+        commands.entity(parent.parent()).add_child(entity);
     }
 }
 
@@ -238,6 +276,7 @@ fn sync_rtt_runtime(
         &MaterialNode<RoundedClipCompositeMaterial>,
         (With<RoundedClipRttDisplay>, Without<RoundedClip>),
     >,
+    display_parents: Query<&ChildOf, (With<RoundedClipRttDisplay>, Without<RoundedClip>)>,
     mut camera_targets: Query<&mut RenderTarget>,
 ) {
     for (owner, rounded_clip, owner_node, computed_node, mut runtime) in &mut owners {
@@ -304,13 +343,27 @@ fn sync_rtt_runtime(
         }
 
         commands.entity(runtime.source_root).insert(Node {
+            position_type: PositionType::Absolute,
+            top: px(0),
+            right: px(0),
+            bottom: px(0),
+            left: px(0),
             width: px(panel_size.x as f32),
             height: px(panel_size.y as f32),
             overflow: Overflow::clip(),
             ..default()
         });
 
-        commands.entity(owner).add_child(runtime.display);
+        // 避免每帧重复 add_child 改写层级.
+        // 仅当 display 的父级异常时, 再做一次自愈重挂.
+        let display_parent_owner = display_parents
+            .get(runtime.display)
+            .ok()
+            .map(|parent| parent.parent())
+            == Some(owner);
+        if !display_parent_owner {
+            commands.entity(owner).add_child(runtime.display);
+        }
     }
 }
 
