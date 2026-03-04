@@ -116,52 +116,50 @@ fn setup(mut commands: Commands) {
                 ));
             }); // 结束 stats 子节点
 
-            root.spawn((
-                Node {
-                    width: percent(100),
-                    flex_grow: 1.0,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ))
-            .with_children(|center| {
-                center
-                    .spawn((
-                        DemoPanel,
-                        Name::new("demo_panel"),
-                        Node {
-                            width: px(420),
-                            height: px(280),
-                            flex_direction: FlexDirection::Column,
-                            overflow: Overflow::clip(),
-                            border_radius: BorderRadius::all(px(22)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb(0.14, 0.16, 0.2)),
-                        RoundedClip::default(),
-                    ))
-                    .with_children(|panel| {
-                        panel.spawn((
-                            Name::new("content_fill"),
+            root.spawn((Node {
+                width: percent(100),
+                flex_grow: 1.0,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },))
+                .with_children(|center| {
+                    center
+                        .spawn((
+                            DemoPanel,
+                            Name::new("demo_panel"),
                             Node {
-                                width: percent(100),
-                                flex_grow: 1.0,
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                padding: UiRect::all(px(12)),
+                                width: px(420),
+                                height: px(280),
+                                flex_direction: FlexDirection::Column,
+                                overflow: Overflow::clip(),
+                                border_radius: BorderRadius::all(px(22)),
                                 ..default()
                             },
-                            BackgroundColor(Color::srgb(0.85, 0.2, 0.2)),
-                            Text::new("Move cursor to panel corners and check hover state"),
-                            TextFont {
-                                font_size: 15.0,
-                                ..default()
-                            },
-                            TextColor(Color::WHITE),
-                        ));
-                    }); // 结束 panel 子节点
-            }); // 结束 center 子节点
+                            BackgroundColor(Color::srgb(0.14, 0.16, 0.2)),
+                            RoundedClip::default(),
+                        ))
+                        .with_children(|panel| {
+                            panel.spawn((
+                                Name::new("content_fill"),
+                                Node {
+                                    width: percent(100),
+                                    flex_grow: 1.0,
+                                    justify_content: JustifyContent::Center,
+                                    align_items: AlignItems::Center,
+                                    padding: UiRect::all(px(12)),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.85, 0.2, 0.2)),
+                                Text::new("Move cursor to panel corners and check hover state"),
+                                TextFont {
+                                    font_size: 15.0,
+                                    ..default()
+                                },
+                                TextColor(Color::WHITE),
+                            ));
+                        }); // 结束 panel 子节点
+                }); // 结束 center 子节点
         }); // 结束 root 子节点
 }
 
