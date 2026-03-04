@@ -30,5 +30,6 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     if d > 0.0 {
         discard;
     }
-    return tex;
+    // 在圆角内强制不透明输出, 避免 RTT alpha 混合把文字吃掉.
+    return vec4<f32>(tex.rgb, 1.0);
 }

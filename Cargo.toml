@@ -6,7 +6,7 @@ description = "Rounded subtree clipping helpers for Bevy UI"
 license = "MIT OR Apache-2.0"
 
 [features]
-default = ["picking", "render-mask"]
+default = ["picking", "render-rtt"]
 picking = []
 render-mask = []
 render-rtt = []

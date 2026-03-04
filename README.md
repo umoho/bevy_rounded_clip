@@ -62,7 +62,7 @@ fn setup(mut commands: Commands) {
 - `picking`: 开启圆角命中过滤逻辑.
 - `render-mask`: 开启遮罩补色渲染路径.
 - `render-rtt`: 开启 RTT 渲染路径(单层 MVP 已可用).
-- 默认特性: `["picking", "render-mask"]`.
+- 默认特性: `["picking", "render-rtt"]`.
 
 注意:
 - `render-mask` 与 `render-rtt` 互斥, 不能同时开启.
@@ -70,11 +70,11 @@ fn setup(mut commands: Commands) {
 示例:
 
 ```bash
-# 默认: picking + render-mask
+# 默认: picking + render-rtt
 cargo check
 
-# 切换到 RTT 路径
-cargo check --no-default-features --features "picking,render-rtt"
+# 切换到 mask 路径
+cargo check --no-default-features --features "picking,render-mask"
 ```
 
 ## 验证示例
@@ -98,6 +98,14 @@ cargo run --no-default-features --features "picking,render-rtt" --example rtt_pa
 ```
 
 该示例用于验证“业务层只挂 `RoundedClip`, 由插件自动接管 RTT 渲染”这条技术路径.
+
+RTT 交互验证:
+
+```bash
+cargo run --example rtt_interaction_check
+```
+
+该示例用于对比面板外与面板内按钮交互行为, 观察 RTT 后交互链路是否符合预期.
 
 当前 RTT 路径说明:
 - 已支持: 单层面板的自动 RTT 裁剪显示.

@@ -13,7 +13,7 @@ compile_error!("`render-mask` 与 `render-rtt` 不能同时开启, 请只保留�
 #[cfg(feature = "picking")]
 mod picking;
 #[cfg(feature = "render-mask")]
-mod render;
+mod render_mask;
 #[cfg(feature = "render-rtt")]
 mod render_rtt;
 mod sdf;
@@ -23,7 +23,7 @@ use bevy::prelude::*;
 #[cfg(feature = "picking")]
 pub use picking::RoundedClipPickingPlugin;
 #[cfg(all(feature = "render-mask", not(feature = "render-rtt")))]
-pub use render::RoundedClipRenderPlugin;
+pub use render_mask::RoundedClipRenderPlugin;
 #[cfg(all(feature = "render-rtt", not(feature = "render-mask")))]
 pub use render_rtt::RoundedClipRenderPlugin;
 
