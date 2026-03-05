@@ -18,11 +18,15 @@ Bevy 0.18 UI 场景的圆角子树裁剪能力.
 - 示例 `examples/picking_corner_check.rs`, 可实时对照几何判定与 picking 判定
 - 渲染遮罩版 `RoundedClipRenderPlugin`, 可做视觉圆角遮挡(存在背景匹配缺陷)
 - RTT 路线原型示例 `examples/rtt_panel_prototype.rs`
+- RTT 交互路由模块 `src/picking_rtt.rs` 已拆分落地
+- RTT 交互链路已修复:
+- 面板内按钮 hover/press/click 可稳定触发
+- 圆角边界命中与渲染弧线对齐, 不再出现右/下移出 hover 卡住
 
 待完成:
-- RTT 方案接入 `RoundedClip` 自动化生命周期管理
 - nested clip 的稳定支持
-- RTT 与 picking 的一体化回归用例
+- Dropdown/弹出层与 panel 圆角裁切关系定义
+- 性能压测与资源策略文档化
 
 ## 使用方式
 
@@ -79,6 +83,11 @@ cargo check --no-default-features --features "picking,render-mask"
 
 ## 验证示例
 
+示例索引:
+- [examples/picking_corner_check.rs](examples/picking_corner_check.rs)
+- [examples/rtt_panel_prototype.rs](examples/rtt_panel_prototype.rs)
+- [examples/rtt_interaction_check.rs](examples/rtt_interaction_check.rs)
+
 运行:
 
 ```bash
@@ -107,8 +116,14 @@ cargo run --example rtt_interaction_check
 
 该示例用于对比面板外与面板内按钮交互行为, 观察 RTT 后交互链路是否符合预期.
 
+RTT 交互路由参考:
+- Bevy 官方示例 `viewport-node`: https://bevy.org/examples/ui-user-interface/viewport-node/
+- 当前实现在 `src/picking_rtt.rs` 对齐该示例的输入重映射思路.
+
 当前 RTT 路径说明:
 - 已支持: 单层面板的自动 RTT 裁剪显示.
 - 已支持: 面板尺寸变化时自动重建 RTT 纹理.
 - 已支持: 与 `RoundedClipPickingPlugin` 联动验证命中一致性.
+- 已支持: RTT 指针转发与 `PointerLocation` 同步清理, hover/press 状态稳定.
+- 已支持: 圆角渲染半径与 picking 判定半径同源解析.
 - 暂未完整支持: nested `RoundedClip` 多层链路.

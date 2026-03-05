@@ -1,13 +1,13 @@
 use bevy::asset::embedded_asset;
+use bevy::asset::uuid::Uuid;
 use bevy::asset::Asset;
 use bevy::asset::RenderAssetUsages;
-use bevy::asset::uuid::Uuid;
 use bevy::camera::{NormalizedRenderTarget, RenderTarget};
 use bevy::image::ImageSampler;
 use bevy::picking::pointer::Location;
 use bevy::picking::pointer::PointerId;
-use bevy::picking::PickingSystems;
 use bevy::picking::Pickable;
+use bevy::picking::PickingSystems;
 use bevy::prelude::*;
 use bevy::reflect::TypePath;
 use bevy::render::render_resource::AsBindGroup;
@@ -15,8 +15,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, T
 use bevy::shader::ShaderRef;
 use bevy::ui::Val;
 
-use crate::RoundedClip;
 use crate::picking_rtt::forward_pointer_input_to_rtt;
+use crate::RoundedClip;
 
 /// RTT 路线渲染插件.
 ///
@@ -245,7 +245,10 @@ fn refresh_text_target_camera_chain(
     texts: Query<(Entity, &ChildOf, Option<&ComputedUiTargetCamera>), With<Text>>,
 ) {
     for (entity, parent, target_camera) in &texts {
-        if target_camera.and_then(ComputedUiTargetCamera::get).is_some() {
+        if target_camera
+            .and_then(ComputedUiTargetCamera::get)
+            .is_some()
+        {
             continue;
         }
 
@@ -317,8 +320,7 @@ fn sync_rtt_runtime(
 
         if let Some(material) = materials.get_mut(&runtime.material) {
             material.feather_px.x = 1.0;
-            let resolved_radius =
-                resolve_effective_radius(rounded_clip, owner_node, computed_node);
+            let resolved_radius = resolve_effective_radius(rounded_clip, owner_node, computed_node);
             material.radius_px = Vec4::new(
                 resolved_radius.top_left,
                 resolved_radius.top_right,

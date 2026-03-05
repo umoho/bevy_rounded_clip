@@ -1,6 +1,6 @@
-use bevy::prelude::*;
 use bevy::camera::NormalizedRenderTarget;
 use bevy::picking::pointer::{PointerId, PointerLocation};
+use bevy::prelude::*;
 use bevy_rounded_clip::{RoundedClip, RoundedClipPlugin};
 
 /// 面板内按钮标记.
@@ -104,7 +104,9 @@ fn setup(mut commands: Commands) {
                 TextColor(Color::srgb(0.9, 0.95, 1.0)),
             ));
             root.spawn((
-                Text::new("Note: inside button interaction is expected to be limited in current RTT MVP"),
+                Text::new(
+                    "Note: inside button interaction is expected to be limited in current RTT MVP",
+                ),
                 TextFont {
                     font_size: 13.0,
                     ..default()
@@ -285,10 +287,7 @@ fn on_inside_cancel(_trigger: On<Pointer<Cancel>>, mut states: ResMut<ButtonStat
 }
 
 /// 点击面板内按钮后增加计数并设置按下态颜色.
-fn on_inside_click(
-    _trigger: On<Pointer<Click>>,
-    mut counts: ResMut<ClickCounts>,
-) {
+fn on_inside_click(_trigger: On<Pointer<Click>>, mut counts: ResMut<ClickCounts>) {
     counts.inside += 1;
 }
 
@@ -322,23 +321,18 @@ fn on_outside_cancel(_trigger: On<Pointer<Cancel>>, mut states: ResMut<ButtonSta
 }
 
 /// 点击面板外按钮后增加计数并设置按下态颜色.
-fn on_outside_click(
-    _trigger: On<Pointer<Click>>,
-    mut counts: ResMut<ClickCounts>,
-) {
+fn on_outside_click(_trigger: On<Pointer<Click>>, mut counts: ResMut<ClickCounts>) {
     counts.outside += 1;
 }
 
 /// 根据状态统一刷新按钮颜色.
 fn sync_button_visuals(
     states: Res<ButtonStates>,
-    mut buttons: Query<
-        (
-            &mut BackgroundColor,
-            Option<&InsideButton>,
-            Option<&OutsideButton>,
-        ),
-    >,
+    mut buttons: Query<(
+        &mut BackgroundColor,
+        Option<&InsideButton>,
+        Option<&OutsideButton>,
+    )>,
 ) {
     for (mut color, inside, outside) in &mut buttons {
         if inside.is_some() {

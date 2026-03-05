@@ -1,12 +1,17 @@
+//! RTT 指针路由模块.
+//!
+//! 设计参考 Bevy 官方 `viewport-node` 示例:
+//! https://bevy.org/examples/ui-user-interface/viewport-node/
+
 use bevy::camera::NormalizedRenderTarget;
 use bevy::picking::pointer::{Location, PointerAction, PointerId, PointerInput, PointerLocation};
 use bevy::prelude::*;
 use std::collections::HashMap;
 
-use crate::RoundedClip;
 use crate::render_rtt::{
-    RoundedClipRttDisplay, RoundedClipRttRuntime, contains_point_in_rounded_panel,
+    contains_point_in_rounded_panel, RoundedClipRttDisplay, RoundedClipRttRuntime,
 };
+use crate::RoundedClip;
 
 #[derive(Default)]
 pub(crate) struct RttPointerRoutingState {
@@ -40,7 +45,10 @@ pub(crate) fn forward_pointer_input_to_rtt(
         ),
         With<RoundedClip>,
     >,
-    mut display_pointers: Query<(Entity, &PointerId, &mut PointerLocation), With<RoundedClipRttDisplay>>,
+    mut display_pointers: Query<
+        (Entity, &PointerId, &mut PointerLocation),
+        With<RoundedClipRttDisplay>,
+    >,
     mut routing: Local<RttPointerRoutingState>,
 ) {
     routing
@@ -79,11 +87,9 @@ pub(crate) fn forward_pointer_input_to_rtt(
             continue;
         };
 
-        let Some(mapped_location) = map_window_location_to_rtt(
-            &owners,
-            selected.owner,
-            &input.location,
-        ) else {
+        let Some(mapped_location) =
+            map_window_location_to_rtt(&owners, selected.owner, &input.location)
+        else {
             if let Some(last) = display_pointer_location.location.take() {
                 commands.write_message(PointerInput::new(
                     *display_pointer_id,
