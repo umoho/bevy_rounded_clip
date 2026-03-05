@@ -1,8 +1,12 @@
 use bevy::asset::embedded_asset;
 use bevy::asset::Asset;
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::RenderTarget;
+use bevy::asset::uuid::Uuid;
+use bevy::camera::{NormalizedRenderTarget, RenderTarget};
 use bevy::image::ImageSampler;
+use bevy::picking::pointer::Location;
+use bevy::picking::pointer::PointerId;
+use bevy::picking::PickingSystems;
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::reflect::TypePath;
@@ -12,6 +16,7 @@ use bevy::shader::ShaderRef;
 use bevy::ui::Val;
 
 use crate::RoundedClip;
+use crate::picking_rtt::forward_pointer_input_to_rtt;
 
 /// RTT 路线渲染插件.
 ///
@@ -31,6 +36,10 @@ impl Plugin for RoundedClipRenderPlugin {
 
         app.add_plugins(UiMaterialPlugin::<RoundedClipCompositeMaterial>::default())
             .add_systems(
+                First,
+                forward_pointer_input_to_rtt.in_set(PickingSystems::PostInput),
+            )
+            .add_systems(
                 Update,
                 (
                     ensure_rtt_runtime,
@@ -48,7 +57,7 @@ impl Plugin for RoundedClipRenderPlugin {
 ///
 /// 使用圆角 SDF 在 fragment 阶段裁掉外角, 仅保留面板内的离屏纹理内容.
 #[derive(AsBindGroup, Asset, TypePath, Debug, Clone)]
-struct RoundedClipCompositeMaterial {
+pub(crate) struct RoundedClipCompositeMaterial {
     /// 离屏内容纹理.
     #[texture(0)]
     #[sampler(1)]
@@ -83,34 +92,35 @@ impl RoundedClipCompositeMaterial {
 
 /// RTT 运行时状态.
 #[derive(Component)]
-struct RoundedClipRttRuntime {
+pub(crate) struct RoundedClipRttRuntime {
     /// 离屏纹理句柄.
-    image: Handle<Image>,
+    pub(crate) image: Handle<Image>,
     /// 离屏相机实体.
-    camera: Entity,
+    pub(crate) camera: Entity,
     /// 离屏源根节点.
-    source_root: Entity,
+    pub(crate) source_root: Entity,
     /// 主 UI 显示子节点.
-    display: Entity,
+    pub(crate) display: Entity,
     /// 合成材质句柄.
-    material: Handle<RoundedClipCompositeMaterial>,
+    pub(crate) material: Handle<RoundedClipCompositeMaterial>,
     /// 最近一次使用的面板物理尺寸.
-    panel_size_px: UVec2,
+    pub(crate) panel_size_px: UVec2,
 }
 
 /// 标记 RTT 主 UI 显示子节点.
 #[derive(Component)]
-struct RoundedClipRttDisplay;
+pub(crate) struct RoundedClipRttDisplay;
 
 /// 标记 RTT 离屏源根节点.
 #[derive(Component)]
-struct RoundedClipRttSourceRoot {
+pub(crate) struct RoundedClipRttSourceRoot {
     /// 离屏源根归属的 `RoundedClip` 节点.
     owner: Entity,
 }
 
 const RTT_SUPERSAMPLE: f32 = 1.0;
-const MIN_RTT_SIZE_PX: u32 = 2;
+pub(crate) const MIN_RTT_SIZE_PX: u32 = 2;
+const RTT_PICK_EDGE_EPSILON_PX: f32 = 1.0;
 
 fn ensure_rtt_runtime(
     mut commands: Commands,
@@ -170,6 +180,7 @@ fn ensure_rtt_runtime(
             .spawn((
                 Name::new("rounded_clip_rtt_display"),
                 RoundedClipRttDisplay,
+                PointerId::Custom(Uuid::new_v4()),
                 Node {
                     position_type: PositionType::Absolute,
                     top: px(0),
@@ -306,16 +317,8 @@ fn sync_rtt_runtime(
 
         if let Some(material) = materials.get_mut(&runtime.material) {
             material.feather_px.x = 1.0;
-            let resolved_radius = if let Some(radius) = rounded_clip.radius_override_px {
-                ResolvedBorderRadius {
-                    top_left: radius,
-                    top_right: radius,
-                    bottom_right: radius,
-                    bottom_left: radius,
-                }
-            } else {
-                resolve_radius(owner_node.border_radius, computed_node.border_radius())
-            };
+            let resolved_radius =
+                resolve_effective_radius(rounded_clip, owner_node, computed_node);
             material.radius_px = Vec4::new(
                 resolved_radius.top_left,
                 resolved_radius.top_right,
@@ -433,4 +436,59 @@ fn resolve_radius(from_node: BorderRadius, fallback: ResolvedBorderRadius) -> Re
         bottom_right: one(from_node.bottom_right, fallback.bottom_right),
         bottom_left: one(from_node.bottom_left, fallback.bottom_left),
     }
+}
+
+pub(crate) fn contains_point_in_rounded_panel(
+    rounded_clip: &RoundedClip,
+    node: &Node,
+    computed: &ComputedNode,
+    transform: &UiGlobalTransform,
+    pointer_location: &Location,
+) -> Option<Vec2> {
+    if !matches!(pointer_location.target, NormalizedRenderTarget::Window(_)) {
+        return None;
+    }
+
+    let inverse_scale = computed.inverse_scale_factor();
+    if inverse_scale <= f32::EPSILON {
+        return None;
+    }
+
+    let point_physical = pointer_location.position / inverse_scale;
+    let local_point = transform
+        .try_inverse()
+        .map(|inverse| inverse.transform_point2(point_physical))?;
+
+    let resolved_radius = resolve_effective_radius(rounded_clip, node, computed);
+    let distance = crate::sdf::sd_rounded_rect(
+        local_point,
+        computed.size(),
+        Vec4::new(
+            resolved_radius.top_left,
+            resolved_radius.top_right,
+            resolved_radius.bottom_right,
+            resolved_radius.bottom_left,
+        ),
+    );
+    if distance <= RTT_PICK_EDGE_EPSILON_PX {
+        Some(local_point)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn resolve_effective_radius(
+    rounded_clip: &RoundedClip,
+    node: &Node,
+    computed: &ComputedNode,
+) -> ResolvedBorderRadius {
+    if let Some(radius) = rounded_clip.radius_override_px {
+        return ResolvedBorderRadius {
+            top_left: radius,
+            top_right: radius,
+            bottom_right: radius,
+            bottom_left: radius,
+        };
+    }
+    resolve_radius(node.border_radius, computed.border_radius())
 }

@@ -12,6 +12,8 @@ compile_error!("`render-mask` 与 `render-rtt` 不能同时开启, 请只保留�
 
 #[cfg(feature = "picking")]
 mod picking;
+#[cfg(feature = "render-rtt")]
+mod picking_rtt;
 #[cfg(feature = "render-mask")]
 mod render_mask;
 #[cfg(feature = "render-rtt")]

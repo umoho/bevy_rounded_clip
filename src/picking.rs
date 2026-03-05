@@ -2,7 +2,10 @@ use bevy::picking::{hover::HoverMap, PickingSystems};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, OverrideClip, UiGlobalTransform};
 
-use crate::{sdf::sd_rounded_rect_uniform, RoundedClip};
+use crate::{
+    sdf::{resolved_radius_to_vec4, sd_rounded_rect, sd_rounded_rect_uniform},
+    RoundedClip,
+};
 
 /// 同步 UI picking 与 `RoundedClip` 祖先裁剪规则.
 ///
@@ -93,16 +96,21 @@ fn contains_point_for_rounded_clip(
     computed_node: &ComputedNode,
     transform: &UiGlobalTransform,
 ) -> bool {
-    if let Some(radius) = rounded_clip.radius_override_px {
-        let Some(local_point) = transform
-            .try_inverse()
-            .map(|inverse| inverse.transform_point2(world_point))
-        else {
-            return false;
-        };
+    let Some(local_point) = transform
+        .try_inverse()
+        .map(|inverse| inverse.transform_point2(world_point))
+    else {
+        return false;
+    };
 
+    if let Some(radius) = rounded_clip.radius_override_px {
         return sd_rounded_rect_uniform(local_point, computed_node.size(), radius) < 0.0;
     }
 
-    computed_node.contains_point(*transform, world_point)
+    let distance = sd_rounded_rect(
+        local_point,
+        computed_node.size(),
+        resolved_radius_to_vec4(computed_node.border_radius()),
+    );
+    distance < 0.0
 }
